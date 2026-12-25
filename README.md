@@ -3,7 +3,7 @@
 Liseuse PDF pour iPhone, synchronisée avec un dossier Google Drive.
 
 - **Bibliothèque** : tous les PDF du dossier Drive `Livres` apparaissent dans l'app.
-- **Lecture** : une page à la fois, tap à droite/gauche ou balayage pour tourner, zoom, thèmes clair/sépia/sombre.
+- **Lecture** : défilement vertical continu (par défaut) ou page par page (tap à droite/gauche ou balayage), zoom, thèmes clair/sépia/sombre.
 - **Progression** : l'app reprend où tu t'étais arrêté·e ; statuts « À lire / En cours / Terminés ».
 - **Statistiques** : livres terminés dans l'année (avec objectif facultatif), temps de lecture du jour et des 7 derniers jours, série de jours consécutifs.
 - **Hors ligne** : un livre ouvert une fois reste disponible sans réseau.

@@ -1,6 +1,6 @@
 // Service worker : l'app s'ouvre même sans réseau.
 // ⚠️ Change VERSION à chaque mise en ligne d'une modification.
-const VERSION = 'v5';
+const VERSION = 'v6';
 const CACHE = 'liseuse-' + VERSION;
 const SHELL = [
   './',

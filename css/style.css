@@ -330,3 +330,22 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 .install-steps li { margin-bottom: 14px; }
 .inline-ico { display: inline-grid; place-items: center; vertical-align: middle; width: 28px; height: 28px; border-radius: 7px; background: var(--track); color: #2F7BF6; }
 .inline-ico svg { width: 18px; height: 18px; }
+
+/* ---------- Mode défilement ---------- */
+.r-list { display: none; }
+.r-stage.scroll-mode { display: block; }
+.r-stage.scroll-mode .r-page { display: none; }
+.r-stage.scroll-mode .r-list { display: block; padding: 64px 0 calc(var(--safe-bottom) + 24px); }
+.r-slot {
+  margin: 0 auto 10px; background: #fff; position: relative;
+  box-shadow: 0 1px 8px rgba(0,0,0,.14);
+}
+.r-slot::before {
+  content: attr(data-page); position: absolute; inset: 0; display: grid; place-items: center;
+  font: 600 14px var(--sans); color: #B8B0A4;
+}
+.r-slot.ready::before { content: none; }
+.r-slot canvas { display: block; position: relative; box-shadow: none; }
+.reader[data-theme="sepia"] .r-slot { background: #F1E6CF; }
+.reader[data-theme="dark"] .r-slot { background: #1C1A18; }
+.r-loading { padding: 0 32px; text-align: center; }

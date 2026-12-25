@@ -1,7 +1,7 @@
 import * as drive from './drive.js';
 import { store } from './store.js';
 import { idb } from './db.js';
-import { Reader } from './reader.js';
+import { Reader, loadPdfjs } from './reader.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -15,7 +15,7 @@ const ICON = {
   offline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
 };
 
-const APP_VERSION = '5'; // à garder identique à VERSION dans sw.js
+const APP_VERSION = '6'; // à garder identique à VERSION dans sw.js
 
 // Code du script à coller dans script.google.com
 const SCRIPT_CODE_URL = 'https://github.com/Sass-1/Liseuse/blob/main/apps-script/Code.gs';
@@ -278,12 +278,13 @@ async function refreshLibrary() {
   }
 }
 
-async function download(file) {
+async function download(file, onProgress) {
   downloading.set(file.id, 0);
   renderHome();
   try {
     const data = await drive.downloadBook(file.id, Number(file.size) || 0, (p) => {
       downloading.set(file.id, p);
+      onProgress?.(p);
       document.querySelectorAll(`[data-open="${CSS.escape(file.id)}"] .cover-dl i`)
         .forEach((i) => { i.style.width = p + '%'; });
     });
@@ -303,20 +304,30 @@ async function openBook(id) {
   if (!file || downloading.has(id)) return;
   let rec = await idb.get('files', id);
   const outdated = rec && file.modifiedTime && rec.modifiedTime !== file.modifiedTime;
-  if (!rec || outdated) {
-    if (navigator.onLine) {
-      try { rec = await download(file); }
-      catch (e) {
-        console.error(e);
-        if (!rec) { toast('Téléchargement impossible. ' + drive.explain(e)); return; }
-      }
-    } else if (!rec) {
-      toast('Hors ligne : ce livre n’est pas encore téléchargé');
-      return;
-    }
+  if (!rec && !navigator.onLine) {
+    toast('Hors ligne : ce livre n’est pas encore téléchargé');
+    return;
   }
+  const book = { id, name: file.name, title: titleOf(file.name) };
+  // On ouvre la liseuse tout de suite, pour que le tap réagisse immédiatement
   $('#home').hidden = true;
-  await reader.open({ id, name: file.name, title: titleOf(file.name) }, rec.data, store.book(id)?.page || 1);
+  if (!rec || (outdated && navigator.onLine)) {
+    reader.showLoading(book, 'Téléchargement depuis ton Drive…');
+    try {
+      rec = await download(file, (p) => {
+        if (reader.isWaitingFor(id)) reader.setLoading(`Téléchargement depuis ton Drive… ${p} %`);
+      });
+    } catch (e) {
+      console.error(e);
+      if (!rec) {
+        if (reader.isWaitingFor(id)) reader.close();
+        toast('Téléchargement impossible. ' + drive.explain(e));
+        return;
+      }
+    }
+    if (!reader.isWaitingFor(id)) return; // retour à la bibliothèque pendant le téléchargement
+  }
+  await reader.open(book, rec.data, store.book(id)?.page || 1);
 }
 
 function finishBook(id, name) {
@@ -501,6 +512,8 @@ async function start() {
   } catch (e) { console.warn('IndexedDB', e); }
 
   renderHome();
+  // Prépare le moteur PDF en arrière-plan : l'ouverture du premier livre sera plus rapide
+  setTimeout(() => loadPdfjs().catch(() => {}), 1500);
   if (drive.isConfigured()) {
     refreshLibrary();
     store.sync();
