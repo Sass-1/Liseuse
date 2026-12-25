@@ -156,7 +156,7 @@ export const store = {
 
   /** Récupère la progression du Drive, fusionne, puis renvoie le résultat au Drive. */
   sync() {
-    if (!drive.hasSession()) { setSync(drive.wasSignedIn() ? 'auth' : 'idle'); return Promise.resolve(); }
+    if (!drive.isConfigured()) { setSync('idle'); return Promise.resolve(); }
     if (!navigator.onLine) { setSync('offline'); return Promise.resolve(); }
     if (syncing) return syncing;
     syncing = (async () => {

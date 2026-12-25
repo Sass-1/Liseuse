@@ -290,3 +290,19 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* ---------- Connexion au Drive ---------- */
+.card-title { font-family: var(--serif); font-size: 19px; margin: 0 0 10px; }
+.steps { margin: 0 0 16px; padding-left: 22px; font-size: 14px; color: var(--muted); }
+.steps li { margin-bottom: 8px; padding-left: 2px; }
+.steps strong, .steps em { color: var(--ink); }
+.steps a { color: var(--accent); font-weight: 600; }
+.setup .field { padding: 0 0 12px; }
+.setup input {
+  width: 100%; font: inherit; font-size: 16px; color: var(--ink);
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+.setup input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.form-error { color: var(--accent); font-size: 14px; margin: 0 0 12px; }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .6; }

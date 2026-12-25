@@ -2,7 +2,6 @@ import * as drive from './drive.js';
 import { store } from './store.js';
 import { idb } from './db.js';
 import { Reader } from './reader.js';
-import { CONFIG } from './config.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,6 +12,9 @@ const ICON = {
   offline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
 };
 
+// Code du script à coller dans script.google.com
+const SCRIPT_CODE_URL = 'https://github.com/Sass-1/Liseuse/blob/main/apps-script/Code.gs';
+
 const COVER_COLORS = ['#7A4E3A', '#3E5C4A', '#4A5578', '#8A6A2F', '#6B4466', '#3F6B70', '#8C4A3C', '#55604A'];
 const coverColor = (s) => {
   let h = 0;
@@ -22,7 +24,6 @@ const coverColor = (s) => {
 
 // ---- État de l'interface ----
 let library = JSON.parse(localStorage.getItem('l27.library') || '[]');
-let libraryError = localStorage.getItem('l27.libraryError') || null;
 let refreshing = false;
 let cachedIds = new Set();
 const covers = new Map();
@@ -50,7 +51,7 @@ function fmtDuration(sec) {
 function renderSync() {
   const el = $('#syncBadge');
   const labels = {
-    syncing: 'Synchro…', offline: 'Hors ligne', error: 'Synchro en échec', auth: 'Session expirée',
+    syncing: 'Synchro…', offline: 'Hors ligne', error: 'Synchro en échec', auth: 'Clé refusée',
   };
   const s = navigator.onLine ? store.syncStatus : 'offline';
   el.textContent = labels[s] || '';
@@ -98,20 +99,11 @@ function statsSection() {
 }
 
 function librarySections() {
-  if (libraryError === 'NO_FOLDER') {
-    return `
-      <section class="card notice">
-        <h2>Crée ton dossier de livres</h2>
-        <p>Dans Google Drive, crée un dossier nommé <strong>« ${esc(CONFIG.FOLDER_NAME)} »</strong>
-        et mets-y tes PDF. Ensuite, reviens ici et actualise.</p>
-        <button class="btn" data-action="refresh">Actualiser</button>
-      </section>`;
-  }
   if (!library.length) {
     return `
       <section class="card notice">
         <h2>Ta bibliothèque est vide</h2>
-        <p>Ajoute des PDF dans le dossier <strong>« ${esc(CONFIG.FOLDER_NAME)} »</strong> de ton Drive
+        <p>Ajoute des PDF dans le dossier <strong>« ${esc(drive.folderName())} »</strong> de ton Drive
         (depuis l’app Google Drive : <em>+ → Importer</em>), puis actualise.</p>
         <p class="muted">Des livres gratuits et légaux en PDF : Gallica (BnF), Wikisource, ebooksgratuits.com.</p>
         <button class="btn" data-action="refresh">Actualiser</button>
@@ -154,56 +146,66 @@ function librarySections() {
   return html;
 }
 
+function setupForm(conn = drive.getConnection()) {
+  return `
+    <form class="setup" data-form="connect">
+      <label class="field">
+        <span>Adresse du script (finit par /exec)</span>
+        <input name="url" type="url" inputmode="url" required placeholder="https://script.google.com/macros/s/…/exec"
+          value="${esc(conn.url)}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>Clé secrète</span>
+        <input name="key" type="text" required value="${esc(conn.key)}"
+          autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      </label>
+      <p class="form-error" hidden></p>
+      <button class="btn primary wide" type="submit">Connecter</button>
+    </form>`;
+}
+
 function renderHome() {
   renderSync();
   if (!$('#reader').hidden) return;
   const main = $('#main');
   if (!drive.isConfigured()) {
     main.innerHTML = `
-      <section class="card notice">
-        <h2>Presque prêt</h2>
-        <p>Il reste à ajouter ton identifiant Google dans <code>js/config.js</code>.
-        Les étapes sont dans le fichier <code>README.md</code>.</p>
-      </section>`;
-    return;
-  }
-  if (!drive.hasSession() && !drive.wasSignedIn()) {
-    main.innerHTML = `
       <section class="welcome">
         <div class="welcome-art" aria-hidden="true"></div>
         <h2>Lis davantage, une page à la fois.</h2>
-        <p>Connecte ton Google Drive : les PDF du dossier <strong>« ${esc(CONFIG.FOLDER_NAME)} »</strong>
-        apparaîtront ici, et ta progression te suivra partout.</p>
-        <button class="btn primary" data-action="signin">Se connecter avec Google</button>
+        <p>Relie Liseuse à ton Google Drive : tes PDF apparaîtront ici, et ta progression te suivra partout.</p>
+      </section>
+      <section class="card">
+        <h3 class="card-title">Connexion à ton Drive</h3>
+        <ol class="steps">
+          <li>Sur un ordinateur, ouvre <strong>script.google.com</strong> → <em>Nouveau projet</em>.</li>
+          <li>Colle-y <a href="${SCRIPT_CODE_URL}" target="_blank" rel="noopener">le code du script</a>
+            et remplace <code>CHANGE_MOI</code> par ta clé secrète.</li>
+          <li><em>Déployer → Nouveau déploiement → Application Web</em><br>
+            Exécuter en tant que : <strong>Moi</strong> · Qui a accès : <strong>Tout le monde</strong>.</li>
+          <li>Envoie-toi l’adresse obtenue (…/exec) par message ou e-mail, puis colle-la ici avec ta clé.</li>
+        </ol>
+        ${setupForm()}
       </section>`;
     return;
   }
-  const banner = !drive.hasSession()
-    ? `<div class="banner">
-         <span>Session Google expirée. Ta progression reste enregistrée sur le téléphone.</span>
-         <button class="btn small" data-action="signin">Reconnecter</button>
-       </div>` : '';
-  main.innerHTML = banner + statsSection() + librarySections();
+  main.innerHTML = statsSection() + librarySections();
 }
 
 // ---- Actions ----
 async function refreshLibrary() {
-  if (!drive.hasSession()) { renderHome(); return; }
+  if (!drive.isConfigured()) { renderHome(); return; }
   if (!navigator.onLine) { toast('Hors ligne'); return; }
   refreshing = true;
   renderSync();
   try {
     library = await drive.listBooks();
-    libraryError = null;
+    localStorage.setItem('l27.library', JSON.stringify(library));
   } catch (e) {
-    if (e.code === 'NO_FOLDER') { library = []; libraryError = 'NO_FOLDER'; }
-    else if (e instanceof drive.AuthError) { /* bandeau "session expirée" */ }
-    else { console.error(e); toast('Impossible de lire ton Drive pour le moment'); }
+    console.error(e);
+    toast(drive.explain(e));
   } finally {
     refreshing = false;
-    localStorage.setItem('l27.library', JSON.stringify(library));
-    if (libraryError) localStorage.setItem('l27.libraryError', libraryError);
-    else localStorage.removeItem('l27.libraryError');
     renderHome();
   }
 }
@@ -234,14 +236,14 @@ async function openBook(id) {
   let rec = await idb.get('files', id);
   const outdated = rec && file.modifiedTime && rec.modifiedTime !== file.modifiedTime;
   if (!rec || outdated) {
-    if (drive.hasSession() && navigator.onLine) {
+    if (navigator.onLine) {
       try { rec = await download(file); }
       catch (e) {
         console.error(e);
-        if (!rec) { toast('Le téléchargement a échoué'); return; }
+        if (!rec) { toast('Téléchargement impossible. ' + drive.explain(e)); return; }
       }
     } else if (!rec) {
-      toast(navigator.onLine ? 'Reconnecte-toi à Google pour télécharger ce livre' : 'Hors ligne : ce livre n’est pas encore téléchargé');
+      toast('Hors ligne : ce livre n’est pas encore téléchargé');
       return;
     }
   }
@@ -315,22 +317,23 @@ async function settingsMenu() {
         <button class="btn small" data-sheet="goal">Enregistrer</button>
       </div>
     </label>
-    <div class="info">Dossier Drive : <strong>${esc(CONFIG.FOLDER_NAME)}</strong></div>
+    <div class="info">Dossier Drive : <strong>${esc(drive.folderName())}</strong></div>
     ${storage ? `<div class="info">${storage}</div>` : ''}
-    ${drive.hasSession() || drive.wasSignedIn()
-      ? '<button class="sheet-item danger" data-sheet="signout">Se déconnecter de Google</button>'
-      : '<button class="sheet-item" data-sheet="signin">Se connecter avec Google</button>'}`;
+    ${drive.isConfigured() ? `
+    <button class="sheet-item" data-sheet="connection">Modifier la connexion au Drive</button>
+    <button class="sheet-item danger" data-sheet="disconnect">Déconnecter ce téléphone</button>` : ''}`;
   openSheet('Réglages', body, (action, close) => {
     if (action === 'goal') {
       store.setGoal(Number($('#goalInput').value) || 0);
       close();
       toast('Objectif enregistré');
-    } else if (action === 'signout') {
-      drive.signOut();
+    } else if (action === 'connection') {
+      openSheet('Connexion au Drive', setupForm(), () => {});
+    } else if (action === 'disconnect') {
+      drive.disconnect();
       close();
       renderHome();
-    } else if (action === 'signin') {
-      drive.signIn();
+      toast('Téléphone déconnecté. Ta progression reste dans ton Drive.');
     }
   });
 }
@@ -352,12 +355,37 @@ document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-open]');
   if (open) { openBook(open.dataset.open); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
-  if (action === 'signin') drive.signIn();
-  else if (action === 'refresh') { refreshLibrary(); store.sync(); }
+  if (action === 'refresh') { refreshLibrary(); store.sync(); }
   else if (action === 'settings') settingsMenu();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.matches('[data-open]')) openBook(e.target.dataset.open);
+});
+document.addEventListener('submit', async (e) => {
+  const form = e.target.closest('[data-form="connect"]');
+  if (!form) return;
+  e.preventDefault();
+  const btn = form.querySelector('[type="submit"]');
+  const err = form.querySelector('.form-error');
+  btn.disabled = true;
+  btn.textContent = 'Connexion…';
+  err.hidden = true;
+  try {
+    const r = await drive.connect(form.elements.url.value, form.elements.key.value);
+    if (!$('#sheet').hidden) closeSheet();
+    toast(r.folderCreated
+      ? `Connecté ! Le dossier « ${r.folder} » a été créé dans ton Drive.`
+      : 'Connecté à ton Drive');
+    renderHome();
+    refreshLibrary();
+    store.sync();
+  } catch (ex) {
+    console.warn(ex);
+    err.textContent = drive.explain(ex);
+    err.hidden = false;
+    btn.disabled = false;
+    btn.textContent = 'Connecter';
+  }
 });
 
 store.subscribe(() => { if ($('#reader').hidden) renderHome(); });
@@ -372,10 +400,6 @@ document.addEventListener('visibilitychange', () => {
 
 // ---- Démarrage ----
 async function start() {
-  const r = drive.handleRedirect();
-  if (r?.error === 'scope_missing') toast('Coche bien l’accès à Google Drive lors de la connexion');
-  else if (r?.error && r.error !== 'access_denied') toast('Connexion Google impossible (' + r.error + ')');
-
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
   }
@@ -386,7 +410,7 @@ async function start() {
   } catch (e) { console.warn('IndexedDB', e); }
 
   renderHome();
-  if (drive.hasSession()) {
+  if (drive.isConfigured()) {
     refreshLibrary();
     store.sync();
   }
