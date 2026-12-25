@@ -1,6 +1,6 @@
 // Service worker : l'app s'ouvre même sans réseau.
 // ⚠️ Change VERSION à chaque mise en ligne d'une modification.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = 'liseuse-' + VERSION;
 const SHELL = [
   './',
@@ -15,8 +15,8 @@ const SHELL = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/apple-touch-icon.png',
-  'vendor/pdfjs/pdf.min.mjs',
-  'vendor/pdfjs/pdf.worker.min.mjs',
+  'vendor/pdfjs/pdf.min.js',
+  'vendor/pdfjs/pdf.worker.min.js',
 ];
 
 self.addEventListener('install', (e) => {

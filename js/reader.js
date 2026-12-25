@@ -1,9 +1,30 @@
 // Liseuse PDF : une page à la fois, adaptée à la largeur du téléphone.
-import * as pdfjsLib from '../vendor/pdfjs/pdf.min.mjs';
-
+// pdf.js 3.11 (version « legacy ») : compatible avec les anciens iPhone (iOS 15+).
+// Il n'est chargé qu'à l'ouverture d'un livre, pour que l'app démarre toujours.
 const base = (p) => new URL(p, import.meta.url).href;
-pdfjsLib.GlobalWorkerOptions.workerSrc = base('../vendor/pdfjs/pdf.worker.min.mjs');
+let pdfjsPromise = null;
+function loadPdfjs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = new Promise((resolve, reject) => {
+      const done = () => {
+        const lib = window.pdfjsLib;
+        if (!lib) return reject(new Error('pdf.js introuvable'));
+        lib.GlobalWorkerOptions.workerSrc = base('../vendor/pdfjs/pdf.worker.min.js');
+        resolve(lib);
+      };
+      if (window.pdfjsLib) return done();
+      const s = document.createElement('script');
+      s.src = base('../vendor/pdfjs/pdf.min.js');
+      s.onload = done;
+      s.onerror = () => { pdfjsPromise = null; reject(new Error('Chargement de pdf.js impossible')); };
+      document.head.appendChild(s);
+    });
+  }
+  return pdfjsPromise;
+}
+
 const DOC_OPTS = {
+  isEvalSupported: false,
   cMapUrl: base('../vendor/pdfjs/cmaps/'),
   cMapPacked: true,
   standardFontDataUrl: base('../vendor/pdfjs/standard_fonts/'),
@@ -111,6 +132,7 @@ export class Reader {
     this.showChrome(true);
 
     try {
+      const pdfjsLib = await loadPdfjs();
       this.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(data.slice(0)), ...DOC_OPTS }).promise;
     } catch (e) {
       console.error(e);

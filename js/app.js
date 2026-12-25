@@ -15,6 +15,8 @@ const ICON = {
   offline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
 };
 
+const APP_VERSION = '5'; // à garder identique à VERSION dans sw.js
+
 // Code du script à coller dans script.google.com
 const SCRIPT_CODE_URL = 'https://github.com/Sass-1/Liseuse/blob/main/apps-script/Code.gs';
 
@@ -390,6 +392,7 @@ async function settingsMenu() {
     </label>
     <div class="info">Dossier Drive : <strong>${esc(drive.folderName())}</strong></div>
     ${storage ? `<div class="info">${storage}</div>` : ''}
+    <div class="info">Version ${APP_VERSION}${iosVersion ? ` · iOS ${iosVersion}` : ''}</div>
     ${drive.isConfigured() ? `
     <button class="sheet-item" data-sheet="connection">Modifier la connexion au Drive</button>
     <button class="sheet-item danger" data-sheet="disconnect">Déconnecter ce téléphone</button>` : ''}`;

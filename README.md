@@ -80,5 +80,5 @@ js/store.js           progression, statistiques, synchronisation
 js/db.js              stockage des PDF sur le téléphone (IndexedDB)
 sw.js                 fonctionnement hors ligne
 apps-script/Code.gs   script à coller dans script.google.com (un par utilisateur·rice)
-vendor/pdfjs/         pdf.js 4.10 (Mozilla, licence Apache 2.0)
+vendor/pdfjs/         pdf.js 3.11 legacy (Mozilla, licence Apache 2.0)
 ```

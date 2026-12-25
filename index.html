@@ -16,7 +16,17 @@
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="css/style.css">
-  <link rel="modulepreload" href="vendor/pdfjs/pdf.min.mjs">
+  <script>
+    // Si l'app ne démarre pas, on affiche l'erreur au lieu d'une page vide.
+    window.addEventListener('error', function (e) {
+      var m = document.getElementById('main');
+      if (!m || m.children.length) return;
+      var esc = function (s) { return String(s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); };
+      m.innerHTML = '<section class="card notice"><h2>L’app n’a pas pu démarrer</h2>' +
+        '<p>' + esc(e.message || 'Erreur inconnue') + '</p>' +
+        '<p class="muted">' + esc(navigator.userAgent) + '</p></section>';
+    });
+  </script>
 </head>
 <body>
   <div id="home">
