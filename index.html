@@ -24,6 +24,10 @@
       <h1>Liseuse</h1>
       <div class="top-actions">
         <span id="syncBadge" class="sync"></span>
+        <button id="installBtn" class="install-pill" data-action="install" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>
+          Installer
+        </button>
         <button class="icon-btn" data-action="refresh" aria-label="Actualiser">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>
         </button>
@@ -81,5 +85,11 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="js/app.js"></script>
+  <script nomodule>
+    document.getElementById('main').innerHTML =
+      '<section class="card notice"><h2>Navigateur trop ancien</h2>' +
+      '<p>Liseuse nécessite iOS 15 ou plus récent. Mets ton iPhone à jour dans ' +
+      'Réglages → Général → Mise à jour logicielle.</p></section>';
+  </script>
 </body>
 </html>

@@ -22,8 +22,9 @@ const PROGRESS_FILE = '_liseuse-progression.json';
 const CHUNK_BYTES = 6 * 1024 * 1024; // les PDF sont envoyés par morceaux de 6 Mo
 const VERSION = 1;
 
+// doGet / doPost sont appelées par l'app. Pour tester dans l'éditeur, lance plutôt « test ».
 function doGet(e) {
-  return handle_(e.parameter || {});
+  return handle_((e && e.parameter) || {});
 }
 
 function doPost(e) {

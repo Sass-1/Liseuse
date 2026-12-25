@@ -9,6 +9,9 @@ const titleOf = (name) => name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim
 
 const ICON = {
   more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+  download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
+  share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>',
+  addSquare: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>',
   offline: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/></svg>',
 };
 
@@ -21,6 +24,15 @@ const coverColor = (s) => {
   for (const ch of s) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return COVER_COLORS[h % COVER_COLORS.length];
 };
+
+// ---- Installation et compatibilité ----
+const isStandalone = () => window.navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const iosVersion = Number((navigator.userAgent.match(/OS (\d+)_\d+/) || [])[1]) || null;
+const tooOld = isIOS && iosVersion && iosVersion < 15;
+let installPrompt = null; // Android / Chrome : invite d'installation native
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; renderHome(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; renderHome(); });
 
 // ---- État de l'interface ----
 let library = JSON.parse(localStorage.getItem('l27.library') || '[]');
@@ -164,12 +176,61 @@ function setupForm(conn = drive.getConnection()) {
     </form>`;
 }
 
+function oldDeviceCard() {
+  return `
+    <section class="card notice">
+      <h2>iOS ${iosVersion} est trop ancien</h2>
+      <p>Liseuse a besoin d’iOS 15 ou plus récent pour ouvrir les PDF.
+      Mets ton iPhone à jour dans <em>Réglages → Général → Mise à jour logicielle</em>.</p>
+    </section>`;
+}
+
+function installCard() {
+  if (isStandalone()) return '';
+  return `
+    <section class="card install">
+      <div class="install-head">
+        <img src="icons/icon-192.png" alt="" class="install-icon">
+        <div>
+          <h3 class="card-title">Installe Liseuse sur ton téléphone</h3>
+          <p class="muted">Elle s’ouvrira en plein écran depuis ton écran d’accueil, comme une vraie app, même hors ligne.</p>
+        </div>
+      </div>
+      ${isIOS && !drive.isConfigured() ? '<p class="install-note">Installe-la <strong>avant</strong> de te connecter : sur iPhone, l’app installée ne partage pas les données de Safari.</p>' : ''}
+      <button class="btn primary wide" data-action="install">${ICON.download} Installer l’app</button>
+    </section>`;
+}
+
+function showInstall() {
+  if (installPrompt) {
+    installPrompt.prompt();
+    installPrompt.userChoice.finally(() => { installPrompt = null; renderHome(); });
+    return;
+  }
+  const body = isIOS ? `
+    <ol class="steps install-steps">
+      <li>Ouvre cette page dans <strong>Safari</strong>.</li>
+      <li>Appuie sur <strong>Partager</strong> <span class="inline-ico">${ICON.share}</span>
+        (en bas de l’écran sur iPhone, en haut sur iPad).</li>
+      <li>Fais défiler et choisis <strong>Sur l’écran d’accueil</strong> <span class="inline-ico">${ICON.addSquare}</span>.</li>
+      <li>Appuie sur <strong>Ajouter</strong>, puis ouvre Liseuse depuis ton écran d’accueil.</li>
+    </ol>` : `
+    <ol class="steps install-steps">
+      <li>Ouvre le menu du navigateur (<strong>⋮</strong> ou <strong>…</strong>).</li>
+      <li>Choisis <strong>Installer l’application</strong> ou <strong>Ajouter à l’écran d’accueil</strong>.</li>
+      <li>Ouvre Liseuse depuis ton écran d’accueil.</li>
+    </ol>`;
+  openSheet('Installer Liseuse', body, () => {});
+}
+
 function renderHome() {
   renderSync();
+  $('#installBtn').hidden = isStandalone();
   if (!$('#reader').hidden) return;
   const main = $('#main');
+  const top = (tooOld ? oldDeviceCard() : '');
   if (!drive.isConfigured()) {
-    main.innerHTML = `
+    main.innerHTML = top + installCard() + `
       <section class="welcome">
         <div class="welcome-art" aria-hidden="true"></div>
         <h2>Lis davantage, une page à la fois.</h2>
@@ -189,7 +250,7 @@ function renderHome() {
       </section>`;
     return;
   }
-  main.innerHTML = statsSection() + librarySections();
+  main.innerHTML = top + statsSection() + librarySections();
 }
 
 // ---- Actions ----
@@ -287,12 +348,17 @@ function bookMenu(id) {
   if (status !== 'finished') items.push(['finished', 'Marquer comme terminé']);
   if (status !== 'reading') items.push(['reading', status === 'finished' ? 'Remettre en cours' : 'Marquer en cours']);
   if (status !== 'toread') items.push(['toread', 'Remettre dans « À lire »']);
+  if (!cachedIds.has(id) && !downloading.has(id)) items.push(['download', 'Télécharger pour lire hors ligne']);
   if (cachedIds.has(id)) items.push(['uncache', 'Retirer du téléphone (reste sur le Drive)']);
   openSheet(titleOf(file.name),
     items.map(([a, l]) => `<button class="sheet-item ${a === 'uncache' ? 'danger' : ''}" data-sheet="${a}">${l}</button>`).join(''),
     async (action, close) => {
       close();
       if (action === 'finished') finishBook(id, file.name);
+      else if (action === 'download') {
+        try { await download(file); toast('Disponible hors ligne'); }
+        catch (e) { toast('Téléchargement impossible. ' + drive.explain(e)); }
+      }
       else if (action === 'uncache') {
         await idb.del('files', id);
         cachedIds.delete(id);
@@ -355,7 +421,8 @@ document.addEventListener('click', (e) => {
   const open = e.target.closest('[data-open]');
   if (open) { openBook(open.dataset.open); return; }
   const action = e.target.closest('[data-action]')?.dataset.action;
-  if (action === 'refresh') { refreshLibrary(); store.sync(); }
+  if (action === 'install') showInstall();
+  else if (action === 'refresh') { refreshLibrary(); store.sync(); }
   else if (action === 'settings') settingsMenu();
 });
 document.addEventListener('keydown', (e) => {

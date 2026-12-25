@@ -56,6 +56,7 @@ Mets tes PDF dans le dossier **`Livres`** de ton Drive. Le script le crée autom
 
 ## Bon à savoir
 
+- **Compatibilité** : iPhone sous **iOS 15 ou plus récent** (iPhone 6s et suivants), ainsi qu'Android avec Chrome. Pour connaître ta version : Réglages → Général → Informations.
 - **Ce que le script peut faire** : lire les PDF du dossier `Livres` et y écrire le fichier `_liseuse-progression.json`. Il ne modifie et ne supprime jamais tes livres. Google affiche un accès « Drive » large, parce que c'est le seul proposé pour les scripts, mais le code se limite à cela.
 - **Garde ton URL et ta clé pour toi** : quelqu'un qui aurait les deux pourrait lire les PDF de ton dossier `Livres`.
 - **Changer de clé** : modifie `SECRET` dans le script, puis **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer**. L'URL ne change pas. Mets ensuite la nouvelle clé dans Liseuse → Réglages.
