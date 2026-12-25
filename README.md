@@ -1,11 +1,16 @@
 # 📚 Liseuse — ma PWA de lecture
 
-Liseuse PDF pour iPhone, synchronisée avec un dossier Google Drive.
+Liseuse PDF et EPUB pour iPhone, synchronisée avec un dossier Google Drive.
 
-- **Bibliothèque** : tous les PDF du dossier Drive `Livres` apparaissent dans l'app.
-- **Lecture** : défilement vertical continu (par défaut) ou page par page (tap à droite/gauche ou balayage), zoom, thèmes clair/sépia/sombre.
-- **Progression** : l'app reprend où tu t'étais arrêté·e ; statuts « À lire / En cours / Terminés ».
-- **Statistiques** : livres terminés dans l'année (avec objectif facultatif), temps de lecture du jour et des 7 derniers jours, série de jours consécutifs.
+- **Bibliothèque** : tous les PDF et EPUB du dossier Drive `Livres` apparaissent dans l'app. Chaque sous-dossier devient une **collection** (Romans, Essais…).
+- **Lecture** : défilement continu (par défaut) ou page par page, thèmes clair/sépia/sombre.
+  - PDF : **recadrage automatique des marges blanches** (texte plus gros), zoom.
+  - EPUB : le texte s'adapte à l'écran ; taille et police réglables.
+- **Sommaire** des chapitres et **marque-pages**.
+- **Progression** : l'app reprend exactement à l'endroit où tu t'étais arrêté·e ; statuts « À lire / En cours / Terminés ».
+- **Carnet de lecture** : une note (étoiles) et un avis à la fin de chaque livre.
+- **Envies** : la liste des livres que tu aimerais te procurer.
+- **Statistiques** : livres terminés dans l'année (objectif facultatif), **objectif quotidien** en minutes, temps de lecture, série de jours, et un **bilan annuel** (livres par mois, pages lues, calendrier de lecture).
 - **Hors ligne** : un livre ouvert une fois reste disponible sans réseau.
 - **Synchronisation** : la progression est enregistrée dans ton Drive. Tu la retrouveras sur ta future tablette.
 
@@ -50,18 +55,27 @@ L'app est ensuite en ligne sur `https://sass-1.github.io/Liseuse/`.
 
 ### 4. Ajouter des livres
 
-Mets tes PDF dans le dossier **`Livres`** de ton Drive. Le script le crée automatiquement s'il n'existe pas. Sur iPhone, depuis l'app Google Drive : **+ → Importer**. Ensuite, dans Liseuse, appuie sur ↻.
+Mets tes PDF ou EPUB dans le dossier **`Livres`** de ton Drive. Le script le crée automatiquement s'il n'existe pas. Pour ranger tes livres en collections, crée des sous-dossiers (par exemple `Livres/Romans`). Sur iPhone, depuis l'app Google Drive : **+ → Importer**. Ensuite, dans Liseuse, appuie sur ↻.
+
+### Mettre à jour le script (quand une nouvelle version sort)
+
+1. Ouvre ton projet sur <https://script.google.com>.
+2. Remplace tout le code par la nouvelle version de [`apps-script/Code.gs`](apps-script/Code.gs), puis remets **ta clé** à la place de `CHANGE_MOI`. Clique sur 💾.
+3. **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer**.
+
+L'adresse `/exec` ne change pas : rien à refaire dans l'app. La version du script est affichée dans Liseuse → Réglages.
 
 ---
 
 ## Bon à savoir
 
 - **Compatibilité** : iPhone sous **iOS 15 ou plus récent** (iPhone 6s et suivants), ainsi qu'Android avec Chrome. Pour connaître ta version : Réglages → Général → Informations.
-- **Ce que le script peut faire** : lire les PDF du dossier `Livres` et y écrire le fichier `_liseuse-progression.json`. Il ne modifie et ne supprime jamais tes livres. Google affiche un accès « Drive » large, parce que c'est le seul proposé pour les scripts, mais le code se limite à cela.
-- **Garde ton URL et ta clé pour toi** : quelqu'un qui aurait les deux pourrait lire les PDF de ton dossier `Livres`.
+- **Ce que le script peut faire** : lire les livres du dossier `Livres` (et de ses sous-dossiers) et y écrire le fichier `_liseuse-progression.json`. Il ne modifie et ne supprime jamais tes livres. Google affiche un accès « Drive » large, parce que c'est le seul proposé pour les scripts, mais le code se limite à cela.
+- **Garde ton URL et ta clé pour toi** : quelqu'un qui aurait les deux pourrait lire les livres de ton dossier `Livres`.
 - **Changer de clé** : modifie `SECRET` dans le script, puis **Déployer → Gérer les déploiements → ✏️ → Version : Nouvelle version → Déployer**. L'URL ne change pas. Mets ensuite la nouvelle clé dans Liseuse → Réglages.
 - **Renommer le dossier** : change `FOLDER_NAME` dans le script, puis redéploie de la même façon.
-- **Sous-dossiers** : seuls les PDF placés directement dans `Livres` sont lus.
+- **EPUB ou PDF ?** Sur téléphone, l'EPUB est bien plus confortable : le texte s'adapte à l'écran. Prends-le dès qu'il est disponible.
+- **Première ouverture d'un EPUB** : l'app calcule la pagination une fois (quelques secondes), puis la garde.
 - **Gros PDF** : ils sont téléchargés par morceaux de 6 Mo, une seule fois, puis gardés sur le téléphone.
 - **Modifier l'app** : après un changement, incrémente `VERSION` dans `sw.js` (par exemple `v2` → `v3`), puis fais un push. L'iPhone prend la nouvelle version au lancement suivant (parfois au deuxième).
 - **Tester sur l'ordinateur** : `python3 -m http.server 5500`, puis ouvre <http://localhost:5500>.
@@ -74,11 +88,14 @@ Livres gratuits et légaux en PDF : [Gallica](https://gallica.bnf.fr), [Wikisour
 index.html            page unique de l'app
 css/style.css         styles
 js/app.js             bibliothèque, statistiques, réglages, connexion
-js/reader.js          liseuse PDF (pdf.js)
+js/reader.js          liseuse : menus, sommaire, marque-pages, affichage
+js/engine-pdf.js      moteur PDF (pdf.js) avec recadrage des marges
+js/engine-epub.js     moteur EPUB (epub.js)
 js/drive.js           dialogue avec le script Apps Script
 js/store.js           progression, statistiques, synchronisation
 js/db.js              stockage des PDF sur le téléphone (IndexedDB)
 sw.js                 fonctionnement hors ligne
 apps-script/Code.gs   script à coller dans script.google.com (un par utilisateur·rice)
 vendor/pdfjs/         pdf.js 3.11 legacy (Mozilla, licence Apache 2.0)
+vendor/epubjs/        epub.js 0.3 (licence BSD) et JSZip 3.10 (licence MIT)
 ```

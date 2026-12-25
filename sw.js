@@ -1,6 +1,6 @@
 // Service worker : l'app s'ouvre même sans réseau.
 // ⚠️ Change VERSION à chaque mise en ligne d'une modification.
-const VERSION = 'v6';
+const VERSION = 'v7';
 const CACHE = 'liseuse-' + VERSION;
 const SHELL = [
   './',
@@ -10,6 +10,8 @@ const SHELL = [
   'js/db.js',
   'js/drive.js',
   'js/reader.js',
+  'js/engine-pdf.js',
+  'js/engine-epub.js',
   'js/store.js',
   'manifest.webmanifest',
   'icons/icon-192.png',
@@ -17,6 +19,8 @@ const SHELL = [
   'icons/apple-touch-icon.png',
   'vendor/pdfjs/pdf.min.js',
   'vendor/pdfjs/pdf.worker.min.js',
+  'vendor/epubjs/epub.min.js',
+  'vendor/epubjs/jszip.min.js',
 ];
 
 self.addEventListener('install', (e) => {

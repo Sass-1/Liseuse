@@ -349,3 +349,128 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 .reader[data-theme="sepia"] .r-slot { background: #F1E6CF; }
 .reader[data-theme="dark"] .r-slot { background: #1C1A18; }
 .r-loading { padding: 0 32px; text-align: center; }
+
+/* ---------- Utilitaires ---------- */
+.small { font-size: 13px; }
+.center { text-align: center; }
+.field > input, .field > textarea { width: 100%; }
+.field textarea {
+  font: inherit; font-size: 16px; color: var(--ink); resize: vertical;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px;
+}
+.field > input { font: inherit; font-size: 17px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
+.sheet { max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+
+/* ---------- Liseuse : EPUB, marque-pages, panneaux ---------- */
+.r-epub { display: none; }
+.reader[data-kind="epub"] .r-stage { display: none; }
+.reader[data-kind="epub"] .r-epub {
+  display: block; position: absolute; left: 0; right: 0;
+  top: calc(var(--safe-top) + 56px); bottom: calc(var(--safe-bottom) + 20px);
+}
+.reader[data-kind="epub"] { --r-bg: #FFFDF8; }
+.reader[data-kind="epub"][data-theme="sepia"] { --r-bg: #F4EAD5; }
+.reader[data-kind="epub"][data-theme="dark"] { --r-bg: #161514; }
+.r-zone { display: none; position: absolute; top: 18%; bottom: 18%; width: 22%; z-index: 1; background: transparent; }
+.r-zone.left { left: 0; }
+.r-zone.right { right: 0; }
+.reader[data-kind="epub"][data-mode="pages"] .r-zone { display: block; }
+.icon-btn.mark.on svg { fill: var(--accent); stroke: var(--accent); }
+
+.seg { display: flex; gap: 4px; background: var(--track); padding: 3px; border-radius: 12px; align-items: center; }
+.seg-btn { flex: 1; min-height: 38px; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--muted); padding: 0 6px; }
+.seg-btn.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.seg-btn:disabled { opacity: .35; }
+.seg-val { flex: 1; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sheet .field { padding: 4px 6px 14px; }
+
+.sheet-sub { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 14px 6px 4px; }
+.sheet-empty { padding: 4px 6px 8px; margin: 0; }
+.toc-list .sheet-item, .bm-row .sheet-item { font-size: 15px; padding-top: 12px; padding-bottom: 12px; }
+.bm-row { display: flex; align-items: center; border-top: 1px solid var(--line); }
+.bm-row .sheet-item { border-top: 0; flex: 1; min-width: 0; }
+.bm-del { color: var(--muted); font-size: 15px; }
+.bm-ico { display: inline-block; width: 9px; height: 12px; margin-right: 8px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); }
+
+/* ---------- Bibliothèque : collections, EPUB, notes ---------- */
+.chips { display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 2px; margin: 6px -16px 0; padding-left: 16px; padding-right: 16px; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+.chip { flex: none; height: 34px; padding: 0 14px; border-radius: 999px; background: var(--card); box-shadow: 0 0 0 1px var(--line) inset; font-size: 14px; font-weight: 600; color: var(--muted); }
+.chip.on { background: var(--ink); color: var(--paper); box-shadow: none; }
+.cover-kind { position: absolute; left: 4px; bottom: 4px; font: 700 8px/1 var(--sans); letter-spacing: .05em; padding: 3px 4px; border-radius: 3px; background: rgba(255,255,255,.88); color: #2A2420; }
+.cover.small .cover-kind { font-size: 6px; padding: 2px 3px; left: 3px; bottom: 3px; }
+.tile-stars { margin-top: 2px; font-size: 12px; }
+.stars-inline { color: var(--accent); letter-spacing: 1px; }
+.stars-inline .off { color: var(--line); }
+
+.section-action { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font: 600 14px var(--sans); color: var(--accent); }
+.section-action svg { width: 17px; height: 17px; stroke-width: 2.2; }
+.wish-list { display: flex; flex-direction: column; gap: 8px; }
+.wish { text-align: left; background: var(--card); border-radius: 12px; padding: 12px 14px; box-shadow: 0 1px 0 var(--line); display: flex; flex-direction: column; gap: 2px; }
+.wish-title { font-family: var(--serif); font-weight: 600; font-size: 16px; }
+.wish-author { font-size: 14px; color: var(--muted); }
+.wish-note { font-size: 13px; color: var(--muted); font-style: italic; }
+.wish-empty { margin: 0 4px; }
+
+/* ---------- Objectif quotidien ---------- */
+.tile-ring { display: flex; align-items: center; gap: 8px; padding: 8px; }
+.tile-ring b small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.ring { width: 36px; height: 36px; flex: none; }
+.ring-bg { fill: none; stroke: var(--track); stroke-width: 4; }
+.ring-fg { fill: none; stroke: var(--accent); stroke-width: 4; stroke-linecap: round; }
+.ring-fg.done { stroke: #4E7D5B; }
+.tile-ring .ring-bg { stroke: var(--card); }
+.week-wrap { position: relative; }
+.wk-goal { position: absolute; left: 0; right: 0; border-top: 1.5px dashed var(--muted); opacity: .45; pointer-events: none; }
+.recap-link { display: flex; align-items: center; justify-content: center; gap: 2px; width: 100%; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-weight: 600; font-size: 15px; color: var(--accent); }
+.recap-link svg { width: 18px; height: 18px; }
+
+/* ---------- Bilan ---------- */
+.recap-head { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.recap-head h2 { font-family: var(--serif); font-size: 24px; margin: 0; flex: 1; }
+.year-switch { display: flex; align-items: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.year-switch .icon-btn:disabled { opacity: .25; }
+.tiles.two { grid-template-columns: repeat(2, 1fr); }
+.months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 6px; align-items: end; }
+.mbar { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.mbar-val { font-size: 12px; font-weight: 700; min-height: 15px; font-variant-numeric: tabular-nums; }
+.mbar-track { width: 100%; max-width: 18px; height: 80px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
+.mbar-track i { display: block; width: 100%; background: var(--accent); border-radius: 4px 4px 0 0; }
+.mbar-lab { font-size: 11px; color: var(--muted); }
+
+.heat-scroll { overflow-x: auto; padding-bottom: 6px; -webkit-overflow-scrolling: touch; }
+.heat-months { display: grid; gap: 0 2px; font-size: 10px; color: var(--muted); margin-bottom: 4px; width: max-content; }
+.heat-months span { white-space: nowrap; }
+.heat { display: grid; grid-template-rows: repeat(7, 11px); grid-auto-flow: column; gap: 2px; width: max-content; }
+.hc { display: block; width: 11px; height: 11px; border-radius: 2px; }
+.hc.empty { visibility: hidden; }
+.hc.l0 { background: var(--track); }
+.hc.l1 { background: #F0D2C1; }
+.hc.l2 { background: #DFA283; }
+.hc.l3 { background: #C46A42; }
+.hc.l4 { background: #8F3E1C; }
+.hc.today { outline: 2px solid var(--ink); outline-offset: 1px; }
+@media (prefers-color-scheme: dark) {
+  .hc.l1 { background: #4B3127; }
+  .hc.l2 { background: #7D4730; }
+  .hc.l3 { background: #B9643B; }
+  .hc.l4 { background: #EE9A70; }
+}
+.heat-legend { display: flex; align-items: center; gap: 3px; justify-content: flex-end; font-size: 11px; color: var(--muted); margin-top: 8px; }
+.heat-legend .hc { margin: 0 1px; }
+
+.done-list { display: flex; flex-direction: column; }
+.done-row { text-align: left; padding: 12px 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 2px; }
+.done-row:first-child { border-top: 0; }
+.done-title { font-family: var(--serif); font-weight: 600; font-size: 16px; }
+.done-meta { font-size: 13px; color: var(--muted); }
+.done-meta em { color: var(--accent); font-style: normal; font-weight: 600; }
+.done-review { font-size: 14px; font-style: italic; color: var(--ink); opacity: .8; }
+
+/* ---------- Avis ---------- */
+.review-book { font-family: var(--serif); font-size: 18px; font-weight: 600; margin: 0 6px 4px; }
+.sheet .muted { margin: 0 6px 8px; }
+.stars { display: flex; gap: 4px; justify-content: center; margin: 8px 0 12px; }
+.star { font-size: 38px; line-height: 1; width: 48px; height: 48px; color: var(--line); }
+.star.on { color: var(--accent); }
+.star:active { transform: scale(.9); }

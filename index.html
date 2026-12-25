@@ -53,6 +53,9 @@
     <div id="rStage" class="r-stage">
       <div id="rPage" class="r-page"></div>
     </div>
+    <div id="rEpub" class="r-epub"></div>
+    <button id="rZoneL" class="r-zone left" aria-label="Page précédente"></button>
+    <button id="rZoneR" class="r-zone right" aria-label="Page suivante"></button>
     <div id="rLoading" class="r-loading">Ouverture…</div>
 
     <header class="r-top">
@@ -63,8 +66,13 @@
         <div id="rTitle" class="r-title"></div>
         <div id="rPercent" class="r-percent"></div>
       </div>
-      <button id="rMode" class="icon-btn" aria-label="Changer de mode de lecture"></button>
-      <button id="rTheme" class="icon-btn text" aria-label="Changer de thème">Aa</button>
+      <button id="rToc" class="icon-btn" aria-label="Sommaire et marque-pages">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+      </button>
+      <button id="rMark" class="icon-btn mark" aria-label="Ajouter ou retirer un marque-page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>
+      </button>
+      <button id="rTheme" class="icon-btn text" aria-label="Affichage : thème, mode de lecture, marges">Aa</button>
     </header>
 
     <footer class="r-bottom">

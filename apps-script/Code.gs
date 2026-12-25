@@ -9,8 +9,9 @@
  *    - Qui a accès : Tout le monde
  * 3. Copie l'URL de l'application Web (…/exec) et colle-la dans Liseuse avec ta clé.
  *
- * Ce que fait ce script : il LIT les PDF du dossier « Livres » de ton Drive
- * (il le crée s'il n'existe pas) et y enregistre un petit fichier de progression.
+ * Ce que fait ce script : il LIT les livres (PDF et EPUB) du dossier « Livres »
+ * de ton Drive et de ses sous-dossiers (chaque sous-dossier = une collection).
+ * Il crée le dossier s'il n'existe pas et y enregistre un petit fichier de progression.
  * Il ne supprime et ne modifie jamais tes livres.
  */
 
@@ -20,7 +21,7 @@ const FOLDER_NAME = 'Livres';
 // ---------------------------------------------------------------------------
 const PROGRESS_FILE = '_liseuse-progression.json';
 const CHUNK_BYTES = 6 * 1024 * 1024; // les PDF sont envoyés par morceaux de 6 Mo
-const VERSION = 1;
+const VERSION = 2;
 
 // doGet / doPost sont appelées par l'app. Pour tester dans l'éditeur, lance plutôt « test ».
 function doGet(e) {
@@ -71,30 +72,66 @@ function folder_() {
   return findFolder_() || DriveApp.createFolder(FOLDER_NAME);
 }
 
+function kindOf_(file) {
+  const mime = file.getMimeType();
+  if (mime === MimeType.PDF) return 'pdf';
+  if (mime === 'application/epub+zip' || /\.epub$/i.test(file.getName())) return 'epub';
+  return null;
+}
+
 function listBooks_() {
   const files = [];
-  const it = folder_().getFilesByType(MimeType.PDF);
+  walk_(folder_(), '', files, 0);
+  return files;
+}
+
+// Parcourt le dossier et ses sous-dossiers ; le chemin du sous-dossier devient la collection.
+function walk_(folder, path, out, depth) {
+  const it = folder.getFiles();
   while (it.hasNext()) {
     const f = it.next();
     if (f.isTrashed()) continue;
-    files.push({
+    const kind = kindOf_(f);
+    if (!kind) continue;
+    out.push({
       id: f.getId(),
       name: f.getName(),
       size: f.getSize(),
       modifiedTime: f.getLastUpdated().toISOString(),
+      kind: kind,
+      collection: path,
     });
   }
-  return files;
+  if (depth >= 5) return;
+  const subs = folder.getFolders();
+  while (subs.hasNext()) {
+    const sub = subs.next();
+    if (sub.isTrashed()) continue;
+    walk_(sub, path ? path + ' / ' + sub.getName() : sub.getName(), out, depth + 1);
+  }
+}
+
+// Vrai si le fichier se trouve dans le dossier de livres (ou un de ses sous-dossiers).
+function isInside_(file, rootId) {
+  let level = [];
+  const ps = file.getParents();
+  while (ps.hasNext()) level.push(ps.next());
+  for (let depth = 0; depth < 7 && level.length; depth++) {
+    const next = [];
+    for (const f of level) {
+      if (f.getId() === rootId) return true;
+      const up = f.getParents();
+      while (up.hasNext()) next.push(up.next());
+    }
+    level = next;
+  }
+  return false;
 }
 
 function chunk_(id, offset) {
   const file = DriveApp.getFileById(id);
-  // Sécurité : seuls les PDF du dossier de livres sont accessibles
-  const folderId = folder_().getId();
-  let allowed = false;
-  const parents = file.getParents();
-  while (parents.hasNext()) if (parents.next().getId() === folderId) { allowed = true; break; }
-  if (!allowed || file.getMimeType() !== MimeType.PDF) throw new Error('FORBIDDEN');
+  // Sécurité : seuls les livres du dossier « Livres » (et sous-dossiers) sont accessibles
+  if (!kindOf_(file) || !isInside_(file, folder_().getId())) throw new Error('FORBIDDEN');
 
   const bytes = file.getBlob().getBytes();
   const end = Math.min(offset + CHUNK_BYTES, bytes.length);

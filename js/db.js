@@ -1,6 +1,6 @@
 // Petit wrapper IndexedDB : stocke les PDF téléchargés et leurs couvertures sur le téléphone.
 const DB_NAME = 'liseuse';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbPromise;
 
 function openDb() {
@@ -11,6 +11,7 @@ function openDb() {
         const db = req.result;
         if (!db.objectStoreNames.contains('files')) db.createObjectStore('files');
         if (!db.objectStoreNames.contains('covers')) db.createObjectStore('covers');
+        if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta'); // pagination EPUB, marges PDF
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);

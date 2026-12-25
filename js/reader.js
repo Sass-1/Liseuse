@@ -1,167 +1,103 @@
-// Liseuse PDF — deux modes :
-//  • « scroll » : défilement vertical continu (par défaut)
-//  • « pages »  : une page à la fois (tap à gauche/droite ou balayage)
-// pdf.js 3.11 (version « legacy ») : compatible avec les anciens iPhone (iOS 15+).
-// Il n'est chargé qu'à l'ouverture d'un livre, pour que l'app démarre toujours.
-const base = (p) => new URL(p, import.meta.url).href;
-let pdfjsPromise = null;
-export function loadPdfjs() {
-  if (!pdfjsPromise) {
-    pdfjsPromise = new Promise((resolve, reject) => {
-      const done = () => {
-        const lib = window.pdfjsLib;
-        if (!lib) return reject(new Error('pdf.js introuvable'));
-        lib.GlobalWorkerOptions.workerSrc = base('../vendor/pdfjs/pdf.worker.min.js');
-        resolve(lib);
-      };
-      if (window.pdfjsLib) return done();
-      const s = document.createElement('script');
-      s.src = base('../vendor/pdfjs/pdf.min.js');
-      s.onload = done;
-      s.onerror = () => { pdfjsPromise = null; reject(new Error('Chargement de pdf.js impossible')); };
-      document.head.appendChild(s);
-    });
-  }
-  return pdfjsPromise;
-}
+// Liseuse : interface commune (menus, sommaire, marque-pages, affichage, temps de lecture)
+// au-dessus de deux moteurs : PDF (pdf.js) et EPUB (epub.js).
+import { PdfEngine, loadPdfjs } from './engine-pdf.js';
+import { EpubEngine } from './engine-epub.js';
 
-const DOC_OPTS = {
-  isEvalSupported: false,
-  cMapUrl: base('../vendor/pdfjs/cmaps/'),
-  cMapPacked: true,
-  standardFontDataUrl: base('../vendor/pdfjs/standard_fonts/'),
-};
+export { loadPdfjs };
 
-const THEMES = ['light', 'sepia', 'dark'];
-const THEME_LABELS = { light: 'Clair', sepia: 'Sépia', dark: 'Sombre' };
-const MAX_CANVAS_PIXELS = 12_000_000; // mode page : limite mémoire d'un canvas sur iPhone
-const MAX_SLOT_PIXELS = 5_000_000;    // mode défilement : plusieurs pages en mémoire, on reste sobre
-const IDLE_MS = 5 * 60_000;           // au-delà de 5 min sans geste, on arrête de compter le temps
-
-const ICON_SCROLL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="8" rx="1.5"/><rect x="6" y="14" width="12" height="8" rx="1.5"/></svg>';
-const ICON_PAGES = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="1.5"/><path d="M2 12h2M20 12h2"/></svg>';
-
+const IDLE_MS = 5 * 60_000; // au-delà de 5 min sans geste, on arrête de compter le temps
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const shortDate = (t) => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' });
 
 export class Reader {
   /**
-   * cb: { onPage(book, page, pages), onClose(), onFinish(book), onSeconds(sec),
-   *       isFinished(id), needsCover(id), onCover(id, dataUrl), onError(msg) }
+   * cb: { onPosition(book, loc), onClose(), onFinish(book), onSeconds(sec), isFinished(id),
+   *       needsCover(id), onCover(id, url), onError(msg), toast(msg),
+   *       sheet(title, html, onAction), closeSheet(),
+   *       bookmarks(id), addBookmark(id, name, bm), removeBookmark(id, created),
+   *       meta: { get(key), set(key, value) } }
    */
   constructor(cb) {
     this.cb = cb;
     this.el = $('reader');
-    this.stage = $('rStage');
-    this.pageEl = $('rPage');
-    this.listEl = document.createElement('div');
-    this.listEl.className = 'r-list';
-    this.stage.appendChild(this.listEl);
     this.slider = $('rSlider');
-    this.pdf = null;
-    this.book = null;
-    this.page = 1;
-    this.pages = 1;
-    this.zoom = 1;
-    this.seq = 0;
-    this.task = null;
-    this.seconds = 0;
     this.mode = localStorage.getItem('l27.mode') === 'pages' ? 'pages' : 'scroll';
     this.theme = localStorage.getItem('l27.theme') || 'light';
     this.el.dataset.theme = this.theme;
-    // mode défilement
-    this.ratios = [];
-    this.visible = new Set();
-    this.queued = new Set();
-    this.rendered = new Map();
-    this.observer = null;
+    this.engine = null;
+    this.book = null;
+    this.loc = null;
+    this.seconds = 0;
+    const self = this;
+    this.host = {
+      stage: $('rStage'),
+      pageEl: $('rPage'),
+      epubEl: $('rEpub'),
+      get mode() { return self.mode; },
+      get theme() { return self.theme; },
+      onLocation: (loc) => self.onLocation(loc),
+      onTap: (where) => self.onTap(where),
+      activity: () => self.activity(),
+      meta: cb.meta,
+    };
     this.bind();
-    this.applyModeUI();
   }
 
   bind() {
     $('rBack').addEventListener('click', () => this.close());
-    $('rTheme').addEventListener('click', () => this.cycleTheme());
-    $('rMode').addEventListener('click', () => this.toggleMode());
-    $('rZoomIn').addEventListener('click', () => this.setZoom(this.zoom * 1.25));
-    $('rZoomOut').addEventListener('click', () => this.setZoom(this.zoom / 1.25));
+    $('rTheme').addEventListener('click', () => this.panel());
+    $('rToc').addEventListener('click', () => this.tocSheet());
+    $('rMark').addEventListener('click', () => this.toggleBookmark());
+    $('rZoomIn').addEventListener('click', () => { this.engine?.zoomIn(); this.updateUI(); });
+    $('rZoomOut').addEventListener('click', () => { this.engine?.zoomOut(); this.updateUI(); });
+    $('rZoneL').addEventListener('click', () => this.onTap('left'));
+    $('rZoneR').addEventListener('click', () => this.onTap('right'));
     $('rFinishBtn').addEventListener('click', () => {
+      this.flushPosition();
       this.cb.onFinish(this.book);
       this.updateUI();
     });
-
     this.slider.addEventListener('input', () => {
-      $('rPageNum').textContent = `${this.slider.value} / ${this.pages}`;
+      this.sliding = true;
+      $('rPageNum').textContent = `${this.slider.value} / ${this.slider.max}`;
     });
-    this.slider.addEventListener('change', () => this.goTo(Number(this.slider.value)));
-
-    // Mode page : tap à gauche = précédente, à droite = suivante, au centre = menus.
-    // Mode défilement : un tap affiche ou masque les menus.
-    this.stage.addEventListener('click', (e) => {
-      if (!this.pdf) return;
-      if (this.mode === 'scroll') return this.toggleChrome();
-      const x = e.clientX / window.innerWidth;
-      if (x < 0.3) this.goTo(this.page - 1);
-      else if (x > 0.7) this.goTo(this.page + 1);
-      else this.toggleChrome();
+    this.slider.addEventListener('change', () => {
+      this.sliding = false;
+      this.engine?.sliderGo(Number(this.slider.value));
     });
-
-    // Balayage horizontal (mode page, sans zoom)
-    let sx = 0, sy = 0;
-    this.stage.addEventListener('touchstart', (e) => {
-      this.activity();
-      sx = e.touches[0].clientX;
-      sy = e.touches[0].clientY;
-    }, { passive: true });
-    this.stage.addEventListener('touchend', (e) => {
-      if (this.mode !== 'pages' || this.zoom > 1 || !this.pdf) return;
-      const t = e.changedTouches[0];
-      const dx = t.clientX - sx, dy = t.clientY - sy;
-      if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        this.goTo(this.page + (dx < 0 ? 1 : -1));
-      }
-    }, { passive: true });
-
-    let raf = 0;
-    this.stage.addEventListener('scroll', () => {
-      this.activity();
-      if (this.mode !== 'scroll' || !this.pdf || raf) return;
-      raf = requestAnimationFrame(() => { raf = 0; this.onScroll(); });
-    }, { passive: true });
-
     document.addEventListener('keydown', (e) => {
-      if (this.el.hidden || !this.pdf) return;
-      if (e.key === 'ArrowRight' || e.key === 'ArrowDown' && this.mode === 'pages' || e.key === ' ') { e.preventDefault(); this.goTo(this.page + 1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); this.goTo(this.page - 1); }
+      if (this.el.hidden || !this.engine || !$('sheet').hidden) return;
+      if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); this.engine.next(); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); this.engine.prev(); }
       else if (e.key === 'Escape') this.close();
     });
-
     let rt;
     window.addEventListener('resize', () => {
-      if (!this.pdf) return;
+      if (!this.engine) return;
       clearTimeout(rt);
-      rt = setTimeout(() => (this.mode === 'scroll' ? this.relayout() : this.render()), 200);
+      rt = setTimeout(() => this.engine?.resize(), 200);
     });
-
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') this.flushTime();
+      if (document.visibilityState === 'hidden') { this.flushTime(); this.flushPosition(); }
     });
   }
 
+  // ---- Ouverture ----
   /** Affiche la liseuse tout de suite, avec un message, avant que le livre soit prêt. */
   showLoading(book, text) {
     this.teardown();
     this.book = book;
     this.el.hidden = false;
+    this.el.dataset.kind = book.kind || 'pdf';
     document.body.classList.add('reading');
     $('rTitle').textContent = book.title;
     $('rPercent').textContent = '';
+    $('rPageNum').textContent = '';
+    $('rFinish').hidden = true;
     this.setLoading(text);
     this.showChrome(true);
-  }
-
-  /** Vrai si la liseuse attend toujours ce livre (l'utilisateur n'est pas revenu en arrière). */
-  isWaitingFor(id) {
-    return !this.el.hidden && this.book?.id === id && !this.pdf;
+    this.applyMode();
   }
 
   setLoading(text) {
@@ -170,331 +106,186 @@ export class Reader {
     el.hidden = !text;
   }
 
-  async open(book, data, startPage) {
+  /** Vrai si la liseuse attend toujours ce livre (l'utilisateur n'est pas revenu en arrière). */
+  isWaitingFor(id) {
+    return !this.el.hidden && this.book?.id === id && !this.engine;
+  }
+
+  async open(book, data, start) {
     if (this.book?.id !== book.id || this.el.hidden) this.showLoading(book, 'Ouverture…');
     else this.setLoading('Ouverture…');
-    this.zoom = 1;
-
+    const Engine = book.kind === 'epub' ? EpubEngine : PdfEngine;
+    const engine = new Engine(this.host, book);
+    this.opening = engine;
     try {
-      const pdfjsLib = await loadPdfjs();
-      this.pdf = await pdfjsLib.getDocument({ data: new Uint8Array(data.slice(0)), ...DOC_OPTS }).promise;
+      await engine.open(data, start || {});
     } catch (e) {
       console.error(e);
-      this.cb.onError('Impossible d’ouvrir ce PDF.');
-      this.close();
+      engine.destroy();
+      if (this.opening === engine) {
+        this.opening = null;
+        this.cb.onError(book.kind === 'epub' ? 'Impossible d’ouvrir cet EPUB.' : 'Impossible d’ouvrir ce PDF.');
+        this.close();
+      }
       return;
     }
-    this.pages = this.pdf.numPages;
-    this.page = Math.min(Math.max(1, startPage || 1), this.pages);
-    this.slider.max = this.pages;
-    await this.startMode();
+    if (this.opening !== engine || this.book?.id !== book.id) { engine.destroy(); return; }
+    this.engine = engine;
+    this.opening = null;
     this.setLoading('');
+    this.startKey = null;
+    if (this.loc) this.onLocation(this.loc);
     this.updateUI();
-    this.cb.onPage(this.book, this.page, this.pages);
     this.startTimer();
-
     if (this.cb.needsCover(book.id)) {
-      this.makeCover().then((url) => url && this.cb.onCover(book.id, url)).catch(() => {});
+      engine.cover().then((url) => url && this.cb.onCover(book.id, url)).catch(() => {});
     }
   }
 
-  // ---- Modes ----
-  applyModeUI() {
-    this.stage.classList.toggle('scroll-mode', this.mode === 'scroll');
-    const btn = $('rMode');
-    // Le bouton montre le mode vers lequel on peut basculer
-    btn.innerHTML = this.mode === 'scroll' ? ICON_PAGES : ICON_SCROLL;
-    btn.setAttribute('aria-label', this.mode === 'scroll' ? 'Passer en mode page par page' : 'Passer en mode défilement');
-  }
-
-  async startMode() {
-    this.applyModeUI();
-    if (this.mode === 'scroll') await this.buildScroll();
-    else await this.render(true);
-  }
-
-  stopMode() {
-    this.seq++;
-    if (this.task) { this.task.cancel(); this.task = null; }
-    this.releaseCanvas();
-    this.destroyScroll();
-  }
-
-  async toggleMode() {
-    this.mode = this.mode === 'scroll' ? 'pages' : 'scroll';
-    localStorage.setItem('l27.mode', this.mode);
-    if (!this.pdf) { this.applyModeUI(); return; }
-    this.stopMode();
-    this.zoom = 1;
-    await this.startMode();
-    this.updateUI();
-  }
-
-  // ---- Mode page ----
-  async render(resetScroll = false) {
-    if (!this.pdf || this.mode !== 'pages') return;
-    const seq = ++this.seq;
-    if (this.task) { this.task.cancel(); this.task = null; }
-
-    const page = await this.pdf.getPage(this.page);
-    if (seq !== this.seq) return;
-
-    // Adapté à la largeur de l'écran (le plus lisible sur téléphone), puis zoom
-    const unit = page.getViewport({ scale: 1 });
-    const scale = (this.stage.clientWidth / unit.width) * this.zoom;
-    const vp = page.getViewport({ scale });
-    const { canvas, dpr } = makeCanvas(vp, MAX_CANVAS_PIXELS, 3);
-
-    const prevW = this.stage.scrollWidth, prevH = this.stage.scrollHeight;
-    const relX = prevW ? (this.stage.scrollLeft + this.stage.clientWidth / 2) / prevW : 0.5;
-    const relY = prevH ? (this.stage.scrollTop + this.stage.clientHeight / 2) / prevH : 0;
-
-    this.task = page.render({
-      canvasContext: canvas.getContext('2d'),
-      viewport: vp,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-    });
-    try {
-      await this.task.promise;
-    } catch (e) {
-      if (e?.name === 'RenderingCancelledException') return;
-      throw e;
-    } finally {
-      if (seq === this.seq) this.task = null;
-    }
-    if (seq !== this.seq) { canvas.width = canvas.height = 0; return; }
-
-    this.releaseCanvas();
-    this.pageEl.appendChild(canvas);
-    if (resetScroll) {
-      this.stage.scrollTo(0, 0);
-    } else {
-      this.stage.scrollLeft = relX * this.stage.scrollWidth - this.stage.clientWidth / 2;
-      this.stage.scrollTop = relY * this.stage.scrollHeight - this.stage.clientHeight / 2;
-    }
-  }
-
-  releaseCanvas() {
-    for (const c of this.pageEl.querySelectorAll('canvas')) { c.width = c.height = 0; c.remove(); }
-  }
-
-  // ---- Mode défilement ----
-  async buildScroll() {
-    const first = await this.pdf.getPage(1);
-    const unit = first.getViewport({ scale: 1 });
-    const ratio = unit.height / unit.width;
-    this.ratios = new Array(this.pages + 1).fill(ratio);
-
-    const frag = document.createDocumentFragment();
-    for (let n = 1; n <= this.pages; n++) {
-      const slot = document.createElement('div');
-      slot.className = 'r-slot';
-      slot.dataset.page = n;
-      frag.appendChild(slot);
-    }
-    this.listEl.replaceChildren(frag);
-    this.layoutSlots();
-
-    this.observer = new IntersectionObserver((entries) => {
-      for (const e of entries) {
-        const n = Number(e.target.dataset.page);
-        if (e.isIntersecting) { this.visible.add(n); this.queue(n); }
-        else { this.visible.delete(n); this.queued.delete(n); this.releaseSlot(n); }
-      }
-    }, { root: this.stage, rootMargin: '120% 0px' });
-    for (const slot of this.listEl.children) this.observer.observe(slot);
-
-    this.scrollToPage(this.page);
-    this.scrollStart = this.stage.scrollTop;
-  }
-
-  destroyScroll() {
-    if (this.observer) { this.observer.disconnect(); this.observer = null; }
-    for (const n of [...this.rendered.keys()]) this.releaseSlot(n);
-    this.visible.clear();
-    this.queued.clear();
-    this.listEl.replaceChildren();
-  }
-
-  slotWidth() {
-    return Math.floor(this.stage.clientWidth * this.zoom);
-  }
-
-  layoutSlots() {
-    const w = this.slotWidth();
-    for (const slot of this.listEl.children) {
-      const n = Number(slot.dataset.page);
-      slot.style.width = w + 'px';
-      slot.style.height = Math.round(w * this.ratios[n]) + 'px';
-    }
-  }
-
-  /** Recalcule la mise en page (zoom, rotation) en restant sur la même page. */
-  relayout() {
-    if (this.mode !== 'scroll' || !this.pdf) return;
-    const keep = this.page;
-    const slot = this.slot(keep);
-    const within = slot ? (this.stage.scrollTop - slot.offsetTop) / slot.offsetHeight : 0;
-    this.seq++;
-    for (const n of [...this.rendered.keys()]) this.releaseSlot(n);
-    this.layoutSlots();
-    const s = this.slot(keep);
-    if (s) this.stage.scrollTop = s.offsetTop + within * s.offsetHeight;
-    for (const n of this.visible) this.queue(n);
-  }
-
-  slot(n) {
-    return this.listEl.children[n - 1] || null;
-  }
-
-  scrollToPage(n) {
-    const s = this.slot(n);
-    if (s) this.stage.scrollTop = Math.max(0, s.offsetTop - 64); // sous la barre de titre
-  }
-
-  onScroll() {
-    // Page courante : celle qui se trouve au tiers supérieur de l'écran
-    const y = this.stage.scrollTop + this.stage.clientHeight * 0.33;
-    let lo = 1, hi = this.pages;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.slot(mid).offsetTop <= y) lo = mid; else hi = mid - 1;
-    }
-    if (lo !== this.page) {
-      this.page = lo;
-      this.updateUI();
-      this.cb.onPage(this.book, this.page, this.pages);
-    }
-    if (!this.turned && Math.abs(this.stage.scrollTop - this.scrollStart) > 60) {
-      this.turned = true;
-      this.showChrome(false);
-    }
-  }
-
-  queue(n) {
-    if (this.rendered.has(n) || this.queued.has(n)) return;
-    this.queued.add(n);
-    this.pump();
-  }
-
-  async pump() {
-    if (this.pumping) return;
-    this.pumping = true;
-    try {
-      while (this.queued.size && this.pdf) {
-        // On dessine d'abord les pages les plus proches de la page courante
-        let best = null;
-        for (const n of this.queued) if (best === null || Math.abs(n - this.page) < Math.abs(best - this.page)) best = n;
-        this.queued.delete(best);
-        if (this.visible.has(best) && !this.rendered.has(best)) {
-          try { await this.renderSlot(best); } catch (e) { console.warn('page', best, e); }
-        }
-      }
-    } finally {
-      this.pumping = false;
-    }
-  }
-
-  async renderSlot(n) {
-    const seq = this.seq;
-    const page = await this.pdf.getPage(n);
-    if (seq !== this.seq || !this.visible.has(n)) return;
-    const unit = page.getViewport({ scale: 1 });
-    this.updateRatio(n, unit.height / unit.width);
-
-    const vp = page.getViewport({ scale: this.slotWidth() / unit.width });
-    const { canvas, dpr } = makeCanvas(vp, MAX_SLOT_PIXELS, 2);
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
-    const task = page.render({
-      canvasContext: canvas.getContext('2d'),
-      viewport: vp,
-      transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
-    });
-    try {
-      await task.promise;
-    } catch (e) {
-      canvas.width = canvas.height = 0;
-      if (e?.name === 'RenderingCancelledException') return;
-      throw e;
-    }
-    if (seq !== this.seq || !this.visible.has(n)) { canvas.width = canvas.height = 0; return; }
-    const slot = this.slot(n);
-    slot.replaceChildren(canvas);
-    slot.classList.add('ready');
-    this.rendered.set(n, canvas);
-  }
-
-  /** Une page n'a pas les mêmes proportions que la première : on corrige sans faire sauter la lecture. */
-  updateRatio(n, ratio) {
-    if (Math.abs(ratio - this.ratios[n]) < 0.01) return;
-    this.ratios[n] = ratio;
-    const slot = this.slot(n);
-    const oldH = slot.offsetHeight;
-    const newH = Math.round(this.slotWidth() * ratio);
-    const above = slot.offsetTop + oldH <= this.stage.scrollTop;
-    slot.style.height = newH + 'px';
-    if (above) this.stage.scrollTop += newH - oldH;
-  }
-
-  releaseSlot(n) {
-    const c = this.rendered.get(n);
-    if (!c) return;
-    c.width = c.height = 0;
-    c.remove();
-    this.slot(n)?.classList.remove('ready');
-    this.rendered.delete(n);
-  }
-
-  // ---- Navigation ----
-  goTo(n) {
-    if (!this.pdf) return;
-    n = Math.min(Math.max(1, n), this.pages);
+  // ---- Position ----
+  onLocation(loc) {
+    this.loc = loc;
     this.activity();
-    if (this.mode === 'scroll') {
-      this.scrollToPage(n);
-      return; // onScroll met à jour la page courante
-    }
-    if (n === this.page) return;
-    this.page = n;
-    this.render(true);
+    if (!this.engine) return;
     this.updateUI();
-    this.cb.onPage(this.book, this.page, this.pages);
-    if (!this.turned) { this.turned = true; this.showChrome(false); }
+    this.schedulePosition();
+    // On masque les menus dès que la lecture avance
+    const key = loc.cfi || loc.page;
+    if (this.startKey == null) this.startKey = key;
+    else if (!this.turned && key !== this.startKey) { this.turned = true; this.showChrome(false); }
   }
 
-  setZoom(z) {
-    this.zoom = Math.min(4, Math.max(1, z));
-    if (Math.abs(this.zoom - 1) < 0.05) this.zoom = 1;
-    this.activity();
-    if (this.mode === 'scroll') this.relayout();
-    else this.render(false);
-    this.updateUI();
+  schedulePosition() {
+    if (this.posTimer) return;
+    this.posTimer = setTimeout(() => { this.posTimer = null; this.flushPosition(); }, 800);
+  }
+
+  flushPosition() {
+    clearTimeout(this.posTimer);
+    this.posTimer = null;
+    if (this.book && this.loc && this.engine) this.cb.onPosition(this.book, this.loc);
+  }
+
+  onTap(where) {
+    if (!this.engine) return;
+    if (where === 'left') this.engine.prev();
+    else if (where === 'right') this.engine.next();
+    else this.toggleChrome();
   }
 
   updateUI() {
-    if (!this.book) return;
-    this.slider.value = this.page;
-    $('rPageNum').textContent = `${this.page} / ${this.pages}`;
-    $('rPercent').textContent = Math.round((this.page / this.pages) * 100) + ' %';
-    $('rZoomOut').disabled = this.zoom <= 1;
-    $('rZoomIn').disabled = this.zoom >= 4;
-    $('rFinish').hidden = !(this.page === this.pages && !this.cb.isFinished(this.book.id));
+    const e = this.engine, l = this.loc;
+    if (!e || !this.book) return;
+    $('rPercent').textContent = l?.percent != null
+      ? Math.round(l.percent * 100) + ' %'
+      : l?.paginating ? 'calcul des pages…' : '';
+    const s = e.sliderInfo();
+    this.slider.disabled = !s;
+    if (s) {
+      this.slider.max = s.max;
+      if (!this.sliding) {
+        this.slider.value = s.value;
+        $('rPageNum').textContent = `${s.value} / ${s.max}`;
+      }
+    } else {
+      $('rPageNum').textContent = l?.chapter || '';
+    }
+    $('rZoomOut').disabled = !e.canZoomOut();
+    $('rZoomIn').disabled = !e.canZoomIn();
+    $('rFinish').hidden = !(e.atEnd() && !this.cb.isFinished(this.book.id));
+    $('rMark').classList.toggle('on', !!this.currentBookmark());
   }
 
-  showChrome(show) {
-    this.el.classList.toggle('chrome-hidden', !show);
+  showChrome(show) { this.el.classList.toggle('chrome-hidden', !show); }
+  toggleChrome() { this.showChrome(this.el.classList.contains('chrome-hidden')); }
+
+  applyMode() {
+    this.el.dataset.mode = this.mode;
+    this.host.stage.classList.toggle('scroll-mode', this.mode === 'scroll');
   }
 
-  toggleChrome() {
-    this.showChrome(this.el.classList.contains('chrome-hidden'));
+  // ---- Marque-pages ----
+  currentBookmark() {
+    if (!this.book || !this.loc || !this.engine) return null;
+    return (this.cb.bookmarks(this.book.id) || []).find((b) => this.engine.sameSpot(b, this.loc)) || null;
   }
 
-  cycleTheme() {
-    this.theme = THEMES[(THEMES.indexOf(this.theme) + 1) % THEMES.length];
-    this.el.dataset.theme = this.theme;
-    localStorage.setItem('l27.theme', this.theme);
-    $('rTheme').setAttribute('aria-label', 'Thème : ' + THEME_LABELS[this.theme]);
+  toggleBookmark() {
+    if (!this.engine || !this.loc) return;
+    const cur = this.currentBookmark();
+    if (cur) {
+      this.cb.removeBookmark(this.book.id, cur.created);
+      this.cb.toast('Marque-page retiré');
+    } else {
+      this.cb.addBookmark(this.book.id, this.book.name, this.engine.bookmarkData(this.loc));
+      this.cb.toast('Marque-page ajouté');
+    }
+    this.updateUI();
+  }
+
+  // ---- Sommaire et marque-pages ----
+  async tocSheet() {
+    if (!this.engine) return;
+    const engine = this.engine;
+    const items = await engine.toc();
+    const bms = (this.cb.bookmarks(this.book.id) || []).slice().sort((a, b) => (a.percent || 0) - (b.percent || 0));
+    const bmHtml = bms.length
+      ? bms.map((b) => `
+          <div class="bm-row">
+            <button class="sheet-item" data-sheet="bm:${b.created}">
+              <span class="bm-ico" aria-hidden="true"></span>${esc(b.label)}
+              <span class="muted small"> · ${shortDate(b.created)}</span>
+            </button>
+            <button class="icon-btn bm-del" data-sheet="bmdel:${b.created}" aria-label="Supprimer ce marque-page">✕</button>
+          </div>`).join('')
+      : '<p class="muted small sheet-empty">Aucun marque-page. Touche l’icône marque-page en haut de l’écran pour en ajouter un.</p>';
+    const tocHtml = items.length
+      ? items.map((it, i) => `<button class="sheet-item toc-item" style="padding-left:${6 + it.depth * 18}px" data-sheet="toc:${i}">${esc(it.label)}</button>`).join('')
+      : '<p class="muted small sheet-empty">Ce livre n’a pas de sommaire intégré.</p>';
+    this.cb.sheet('Sommaire', `
+      <h4 class="sheet-sub">Marque-pages</h4>${bmHtml}
+      <h4 class="sheet-sub">Chapitres</h4><div class="toc-list">${tocHtml}</div>`,
+    async (action, close) => {
+      const i = action.indexOf(':');
+      const k = action.slice(0, i), v = action.slice(i + 1);
+      if (k === 'toc') { close(); await engine.goToToc(items[Number(v)]); }
+      else if (k === 'bm') { close(); const b = bms.find((x) => String(x.created) === v); if (b) engine.goToBookmark(b); }
+      else if (k === 'bmdel') { this.cb.removeBookmark(this.book.id, Number(v)); this.updateUI(); this.tocSheet(); }
+    });
+  }
+
+  // ---- Réglages d'affichage ----
+  panel() {
+    const seg = (key, options, current) => `<div class="seg">${options.map(([v, l]) =>
+      `<button class="seg-btn ${v === current ? 'on' : ''}" data-sheet="${key}:${v}" aria-pressed="${v === current}">${l}</button>`).join('')}</div>`;
+    const html = `
+      <div class="field"><span>Thème</span>${seg('theme', [['light', 'Clair'], ['sepia', 'Sépia'], ['dark', 'Sombre']], this.theme)}</div>
+      <div class="field"><span>Lecture</span>${seg('mode', [['scroll', 'Défilement'], ['pages', 'Page par page']], this.mode)}</div>
+      ${this.engine?.panelHtml(seg) || ''}`;
+    this.cb.sheet('Affichage', html, async (action) => {
+      const i = action.indexOf(':');
+      const k = action.slice(0, i), v = action.slice(i + 1);
+      if (k === 'theme') this.setTheme(v);
+      else if (k === 'mode') await this.setMode(v);
+      else await this.engine?.panelAction(k, v);
+      this.updateUI();
+      this.panel();
+    });
+  }
+
+  setTheme(t) {
+    this.theme = t;
+    this.el.dataset.theme = t;
+    localStorage.setItem('l27.theme', t);
+    this.engine?.setTheme(t);
+  }
+
+  async setMode(m) {
+    if (m === this.mode) return;
+    this.mode = m;
+    localStorage.setItem('l27.mode', m);
+    this.applyMode();
+    await this.engine?.setMode(m);
   }
 
   // ---- Temps de lecture ----
@@ -518,26 +309,15 @@ export class Reader {
     }
   }
 
-  async makeCover() {
-    if (!this.pdf) return null;
-    const page = await this.pdf.getPage(1);
-    const unit = page.getViewport({ scale: 1 });
-    const vp = page.getViewport({ scale: 240 / unit.width });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.floor(vp.width);
-    canvas.height = Math.floor(vp.height);
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-    const url = canvas.toDataURL('image/jpeg', 0.72);
-    canvas.width = canvas.height = 0;
-    return url;
-  }
-
+  // ---- Fermeture ----
   teardown() {
     this.flushTime();
+    this.flushPosition();
     clearInterval(this.timer);
-    this.stopMode();
-    if (this.pdf) { this.pdf.destroy(); this.pdf = null; }
+    this.opening = null;
+    if (this.engine) { this.engine.destroy(); this.engine = null; }
     this.book = null;
+    this.loc = null;
     this.turned = false;
   }
 
@@ -548,15 +328,4 @@ export class Reader {
     document.body.classList.remove('reading');
     this.cb.onClose();
   }
-}
-
-function makeCanvas(vp, maxPixels, maxDpr) {
-  let dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-  if (vp.width * vp.height * dpr * dpr > maxPixels) dpr = Math.sqrt(maxPixels / (vp.width * vp.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.floor(vp.width * dpr);
-  canvas.height = Math.floor(vp.height * dpr);
-  canvas.style.width = Math.floor(vp.width) + 'px';
-  canvas.style.height = Math.floor(vp.height) + 'px';
-  return { canvas, dpr };
 }
