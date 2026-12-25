@@ -1,6 +1,6 @@
 // Service worker : l'app s'ouvre même sans réseau.
 // ⚠️ Change VERSION à chaque mise en ligne d'une modification.
-const VERSION = 'v3';
+const VERSION = 'v4';
 const CACHE = 'liseuse-' + VERSION;
 const SHELL = [
   './',
@@ -20,7 +20,12 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: 'reload' contourne le cache HTTP (GitHub Pages garde les fichiers 10 min)
+  e.waitUntil(
+    caches.open(CACHE)
+      .then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener('activate', (e) => {
@@ -41,7 +46,7 @@ self.addEventListener('fetch', (e) => {
     const cache = await caches.open(CACHE);
     const cached = (await cache.match(req, { ignoreSearch: true }))
       || (req.mode === 'navigate' ? await cache.match('./') : undefined);
-    const network = fetch(req)
+    const network = fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res.ok && res.type === 'basic') cache.put(req, res.clone());
         return res;

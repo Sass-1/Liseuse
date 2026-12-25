@@ -37,6 +37,7 @@ window.addEventListener('appinstalled', () => { installPrompt = null; renderHome
 // ---- État de l'interface ----
 let library = JSON.parse(localStorage.getItem('l27.library') || '[]');
 let refreshing = false;
+let pendingReload = null;
 let cachedIds = new Set();
 const covers = new Map();
 const downloading = new Map();
@@ -45,7 +46,11 @@ const reader = new Reader({
   onPage: (book, page, pages) => store.setPage(book.id, book.name, page, pages),
   onFinish: (book) => finishBook(book.id, book.name),
   onSeconds: (sec) => store.addSeconds(sec),
-  onClose: () => { $('#home').hidden = false; renderHome(); store.sync(); },
+  onClose: () => {
+    $('#home').hidden = false;
+    renderHome();
+    store.sync().finally(() => pendingReload?.());
+  },
   isFinished: (id) => store.book(id)?.status === 'finished',
   needsCover: (id) => !covers.has(id),
   onCover: (id, url) => { covers.set(id, url); idb.set('covers', id, url).catch(() => {}); },
@@ -468,7 +473,23 @@ document.addEventListener('visibilitychange', () => {
 // ---- Démarrage ----
 async function start() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW', e));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        // Cherche une mise à jour à chaque retour dans l'app
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        });
+      })
+      .catch((e) => console.warn('SW', e));
+    // Nouvelle version installée : on recharge (sauf pendant la lecture)
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      const reload = () => { reloaded = true; location.reload(); };
+      if ($('#reader').hidden) reload();
+      else { pendingReload = reload; toast('Nouvelle version prête : elle s’appliquera en quittant le livre.'); }
+    });
   }
 
   try {
