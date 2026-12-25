@@ -1,0 +1,57 @@
+// Service worker : l'app s'ouvre même sans réseau.
+// ⚠️ Change VERSION à chaque mise en ligne d'une modification.
+const VERSION = 'v1';
+const CACHE = 'liseuse-' + VERSION;
+const SHELL = [
+  './',
+  'index.html',
+  'css/style.css',
+  'js/app.js',
+  'js/config.js',
+  'js/db.js',
+  'js/drive.js',
+  'js/reader.js',
+  'js/store.js',
+  'manifest.webmanifest',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/apple-touch-icon.png',
+  'vendor/pdfjs/pdf.min.mjs',
+  'vendor/pdfjs/pdf.worker.min.mjs',
+];
+
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (e) => {
+  e.waitUntil((async () => {
+    for (const key of await caches.keys()) if (key !== CACHE) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+
+// Fichiers de l'app : réponse immédiate depuis le cache, mise à jour en arrière-plan.
+// Les appels à Google (connexion, Drive) ne passent jamais par ici.
+self.addEventListener('fetch', (e) => {
+  const req = e.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const cached = (await cache.match(req, { ignoreSearch: true }))
+      || (req.mode === 'navigate' ? await cache.match('./') : undefined);
+    const network = fetch(req)
+      .then((res) => {
+        if (res.ok && res.type === 'basic') cache.put(req, res.clone());
+        return res;
+      })
+      .catch(() => null);
+    if (cached) {
+      e.waitUntil(network);
+      return cached;
+    }
+    return (await network) || new Response('Hors ligne', { status: 503 });
+  })());
+});
